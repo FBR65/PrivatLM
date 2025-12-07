@@ -1,0 +1,147 @@
+import logging
+import os
+import fitz # PyMuPDF
+from pypdf import PdfReader
+from docx import Document
+from bs4 import BeautifulSoup
+from src.llm_engine import OllamaClient
+from src.config import MODELS
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+class DocProcessor:
+    def __init__(self):
+        self.llm = OllamaClient()
+
+    def read_file(self, file_path):
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext == '.pdf':
+            return self.read_pdf(file_path)
+        elif ext == '.docx':
+            return self.read_docx(file_path)
+        elif ext in ['.html', '.htm']:
+            return self.read_html(file_path)
+        elif ext == '.txt':
+            with open(file_path, 'r', encoding='utf-8') as f:
+                return f.read()
+        else:
+            return f"Unsupported file format: {ext}"
+
+    def read_pdf(self, path):
+        try:
+            reader = PdfReader(path)
+            text = ""
+            for page in reader.pages:
+                text_content = page.extract_text()
+                if text_content:
+                    text += text_content + "\n"
+            return text
+        except Exception as e:
+            logger.error(f"Error reading PDF {path}: {e}")
+            return f"Error reading PDF: {e}"
+
+    def read_docx(self, path):
+        try:
+            doc = Document(path)
+            return "\n".join([para.text for para in doc.paragraphs])
+        except Exception as e:
+            logger.error(f"Error reading DOCX {path}: {e}")
+            return f"Error reading DOCX: {e}"
+
+    def read_html(self, path):
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                soup = BeautifulSoup(f, 'html.parser')
+                return soup.get_text()
+        except Exception as e:
+            logger.error(f"Error reading HTML {path}: {e}")
+            return f"Error reading HTML: {e}"
+
+    def perform_ocr(self, file_path, progress=None):
+        """
+        Uses deepseek-ocr to extract text from image or PDF (by rendering to image).
+        Yields accumulated text updates.
+        """
+        if not os.path.exists(file_path):
+            yield "Datei nicht gefunden."
+            return
+            
+        ext = os.path.splitext(file_path)[1].lower()
+        images_to_process = []
+        
+        # 1. Handle PDF -> Images
+        if ext == '.pdf':
+            if progress: progress(0.05, desc="PDF wird gerendert...")
+            # yield "Rendere PDF-Seiten..." 
+            # (Optional: yield status if consumer handles it, but simpler to just build text)
+            try:
+                doc = fitz.open(file_path)
+                zoom = 4 # ~288 dpi (72 * 4)
+                mat = fitz.Matrix(zoom, zoom)
+                for i, page in enumerate(doc):
+                    pix = page.get_pixmap(matrix=mat)
+                    img_path = f"{file_path}_page_{i}.png"
+                    pix.save(img_path)
+                    images_to_process.append(img_path)
+            except Exception as e:
+                yield f"Fehler beim Rendern des PDFs: {e}"
+                return
+        # 2. Handle Image
+        elif ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+            images_to_process.append(file_path)
+        else:
+            yield "OCR erfordert Bild oder PDF."
+            return
+
+        # 3. Process Images
+        logger.info(f"Performing OCR on {len(images_to_process)} images")
+        full_text = ""
+        total = len(images_to_process)
+        
+        for i, img_path in enumerate(images_to_process):
+            if progress: progress(0.1 + (0.9 * (i/total)), desc=f"OCR Seite {i+1}/{total}...")
+            
+            # User suggested specific prompts for deepseek-ocr
+            # "Convert the document to markdown." seems best for structure.
+            # We use English prompt as the model likely expects it, but it should extract German text.
+            prompt = "Convert the document to markdown."
+            
+            # Use generate but we want it blocking here usually, or stream? 
+            # Blocking per page is fine, as long as we yield between pages.
+            response = self.llm.generate(MODELS['ocr'], prompt, images=[img_path])
+            
+            content = ""
+            if isinstance(response, dict) and 'response' in response:
+                 content = response['response']
+            else:
+                 content = str(response)
+            
+            page_text = f"\n--- Seite {i+1} ---\n{content}\n"
+            full_text += page_text
+            
+            # Yield the current full text so the UI updates
+            yield full_text
+            
+            # Cleanup temp files if they were created from PDF
+            if ext == '.pdf':
+                try:
+                    os.remove(img_path)
+                except:
+                    pass
+
+        return # End of generator
+
+    def summarize_document(self, text):
+        prompt = f"Fasse den folgenden Dokumenteninhalt auf Deutsch zusammen:\n\n{text[:10000]}" # Truncate for safety if needed
+        response = self.llm.generate(MODELS['summary'], prompt)
+        if isinstance(response, dict) and 'response' in response:
+             return response['response']
+        return str(response)
+
+    def translate_document(self, text, target_language="Deutsch"):
+        prompt = f"Übersetze den folgenden Dokumenteninhalt ins {target_language}. Behalte die Struktur bei:\n\n{text[:5000]}"
+        response = self.llm.generate(MODELS['translate'], prompt)
+        if isinstance(response, dict) and 'response' in response:
+             return response['response']
+        return str(response)

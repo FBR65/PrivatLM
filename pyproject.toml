@@ -1,0 +1,25 @@
+[project]
+name = "privat-lm"
+version = "0.1.0"
+description = "Universal Ollama-supported Document and Chat System"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "gradio>=4.0.0",
+    "ollama>=0.1.0",
+    "chromadb>=0.4.0",
+    "ddgs>=1.0.0",
+    "pymupdf>=1.20.0",
+    "pypdf>=3.0.0",
+    "python-docx>=1.0.0",
+    "beautifulsoup4>=4.12.0",
+    "Pillow>=10.0.0",
+    "markdown>=3.0.0"
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]

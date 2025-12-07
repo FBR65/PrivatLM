@@ -1,0 +1,121 @@
+from openai import OpenAI
+import httpx
+from src.config import OLLAMA_API_BASE, OLLAMA_API_KEY, FALLBACK_ERROR_MSG
+import logging
+import json
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+class OllamaClient:
+    """
+    Wrapper for Ollama using OpenAI-compatible API.
+    """
+    def __init__(self):
+        self.client = OpenAI(
+            base_url=OLLAMA_API_BASE,
+            api_key=OLLAMA_API_KEY
+        )
+
+    def list_models(self) -> list:
+        try:
+            models = self.client.models.list()
+            return [m.id for m in models.data]
+        except Exception as e:
+            logger.error(f"Error listing models: {e}")
+            return []
+
+    def check_model_availability(self, model_name: str) -> bool:
+        try:
+            available_models = self.list_models()
+            for m in available_models:
+                if model_name in m:
+                    return True
+            return False
+        except Exception as e:
+            logger.error(f"Error checking model availability: {e}")
+            return False
+
+    def chat(self, model: str, messages: list, stream: bool = False):
+        try:
+            logger.info(f"Chat request to {model}")
+            response = self.client.chat.completions.create(
+                model=model,
+                messages=messages,
+                stream=stream
+            )
+            
+            if stream:
+                return self._stream_generator(response)
+            
+            return {"message": {"content": response.choices[0].message.content}}
+        except Exception as e:
+            logger.error(f"Error in chat with model {model}: {e}")
+            if stream:
+                def error_gen(): yield f"{FALLBACK_ERROR_MSG}\nDetails: {e}"
+                return error_gen()
+            return {"message": {"content": f"{FALLBACK_ERROR_MSG}\nDetails: {str(e)}"}}
+
+    def generate(self, model: str, prompt: str, images: list = None, stream: bool = False):
+        """
+        Uses chat completions for generation as well (Ollama V1 API is chat-centric or completion-centric, 
+        but chat is more versatile for multimodal).
+        Note: OpenAI client doesn't support 'images' list separately in 'completions' usually,
+        needs to be in 'messages' for vision models.
+        """
+        try:
+            messages = []
+            if images:
+                # Construct vision message
+                content = [{"type": "text", "text": prompt}]
+                for img_path in images:
+                    import base64
+                    import mimetypes
+                    
+                    mime_type, _ = mimetypes.guess_type(img_path)
+                    if not mime_type:
+                        mime_type = "image/jpeg" # Default fallback
+                        
+                    with open(img_path, "rb") as image_file:
+                        encoded_string = base64.b64encode(image_file.read()).decode('utf-8')
+                    
+                    content.append({
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime_type};base64,{encoded_string}"}
+                    })
+                messages.append({"role": "user", "content": content})
+            else:
+                messages.append({"role": "user", "content": prompt})
+
+            logger.info(f"Generate request to {model}")
+            response = self.client.chat.completions.create(
+                model=model,
+                messages=messages,
+                stream=stream
+            )
+
+            if stream:
+                return self._stream_generator(response)
+
+            return {"response": response.choices[0].message.content}
+        except Exception as e:
+            logger.error(f"Error in generate with model {model}: {e}")
+            return {"response": f"{FALLBACK_ERROR_MSG}\nDetails: {str(e)}"}
+
+    def embeddings(self, model: str, prompt: str):
+        try:
+            # We assume Ollama supports embeddings via OpenAI API endpoint /v1/embeddings
+            response = self.client.embeddings.create(
+                model=model,
+                input=prompt
+            )
+            return response.data[0].embedding
+        except Exception as e:
+            logger.error(f"Error getting embeddings with model {model}: {e}")
+            return []
+
+    def _stream_generator(self, response_stream):
+        for chunk in response_stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
