@@ -26,24 +26,62 @@ def chat_response(message, history, model_name):
     """
     Chat wrapper for Gradio ChatInterface
     """
+    print(f"DEBUG: chat_response aufgerufen mit message='{message}', history={history}, model_name={model_name}")
     messages = []
-    for h in history:
-        messages.append({"role": "user", "content": h[0]})
-        messages.append({"role": "assistant", "content": h[1]})
-    messages.append({"role": "user", "content": message})
     
+    if not history:
+        print("DEBUG: History ist leer, füge nur aktuelle Nachricht hinzu")
+        messages.append({"role": "user", "content": message})
+    else:
+        for i, h in enumerate(history):
+            print(f"DEBUG: History-Eintrag {i}: h={h}, Typ={type(h)}")
+            
+            if h is None:
+                print(f"DEBUG: History-Eintrag {i} ist None, überspringe")
+                continue
+                
+            if not isinstance(h, (list, tuple)):
+                print(f"DEBUG: History-Eintrag {i} ist keine Liste/Tupel, überspringe")
+                continue
+                
+            if len(h) < 2:
+                print(f"DEBUG: History-Eintrag {i} hat weniger als 2 Elemente: {len(h)}, überspringe")
+                continue
+                
+            try:
+                user_content = h[0]
+                assistant_content = h[1]
+                
+                if user_content is not None:
+                    messages.append({"role": "user", "content": str(user_content)})
+                if assistant_content is not None:
+                    messages.append({"role": "assistant", "content": str(assistant_content)})
+                    
+            except (KeyError, IndexError) as e:
+                print(f"DEBUG: Fehler bei Verarbeitung von History-Eintrag {i}: {e}")
+                continue
+        
+        messages.append({"role": "user", "content": message})
+    
+    print(f"DEBUG: Verarbeitete Nachrichten: {messages}")
+    
+    print(f"DEBUG: Starte Chat-Stream für Modell: {model_name}")
     response_gen = llm.chat(model_name, messages, stream=True)
     partial_message = ""
+    chunk_count = 0
     
     try:
         for chunk in response_gen:
+            chunk_count += 1
+            print(f"DEBUG: Empfangener Chunk {chunk_count}: '{str(chunk)[:50]}...'")
             # chunk is now a string thanks to _stream_generator
-            # but if error_gen was returned, it might check for that? 
+            # but if error_gen was returned, it might check for that?
             # actually _stream_generator yields strings. error_gen yields strings.
             # so just append.
             partial_message += str(chunk)
             yield partial_message
     except Exception as e:
+        print(f"DEBUG: Fehler beim Streamen nach {chunk_count} Chunks: {e}")
         yield f"Fehler beim Streamen: {e}"
 
 def process_document(file_obj, action, progress=gr.Progress()):
