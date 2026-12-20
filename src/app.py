@@ -19,13 +19,21 @@ rag_engine = RAGEngine()
 web_searcher = WebSearcher()
 
 # Models
-# Fetch available models dynamically
+# Prefer the configured chat models when they are available; otherwise fall
+# back to everything the endpoint reports (for example a plain Ollama box
+# with arbitrary model names).
 try:
     available_models = llm.list_models()
 except Exception:
     available_models = []
 
-CHAT_MODELS = available_models if available_models else MODELS['chat']
+if available_models:
+    configured_chat_models = [
+        model for model in MODELS['chat'] if model in available_models
+    ]
+    CHAT_MODELS = configured_chat_models or available_models
+else:
+    CHAT_MODELS = MODELS['chat']
 OCR_MODEL = MODELS['ocr']
 
 def chat_response(message, history, model_name):
