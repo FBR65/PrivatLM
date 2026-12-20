@@ -5,20 +5,32 @@ services:
     container_name: privatlm
     ports:
       - "7860:7860"
+    # keep-id maps the host user into the container so the bind-mounted
+    # knowledge base stays owned by the host user (rootless Podman).
+    user: "${PRIVATLM_UID:-1000}:${PRIVATLM_GID:-1000}"
+    userns_mode: keep-id
     environment:
-      # `host.containers.internal` points at the Podman host, where Ollama
-      # listens on port 11434 by default.
-      LLM_API_BASE: ${LLM_API_BASE:-http://host.containers.internal:11434/v1}
-      LLM_API_KEY: ${LLM_API_KEY:-ollama}
-      EMBEDDING_FALLBACK_API_BASE: ${EMBEDDING_FALLBACK_API_BASE:-}
-      EMBEDDING_FALLBACK_API_KEY: ${EMBEDDING_FALLBACK_API_KEY:-}
-      EMBEDDING_FALLBACK_MODEL: ${EMBEDDING_FALLBACK_MODEL:-baai/bge-m3}
+      # llama-swap listens on port 8080 on the host.
+      LLM_API_BASE: ${LLM_API_BASE:-http://host.containers.internal:8080/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-llama-swap}
+      EMBEDDING_API_BASE: ${EMBEDDING_API_BASE:-http://host.containers.internal:8080/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3-gguf}
+      RERANK_API_BASE: ${RERANK_API_BASE:-http://host.containers.internal:8080/v1}
+      RERANK_MODEL: ${RERANK_MODEL:-bge-reranker-v2-m3}
+      RAG_RERANK_ENABLED: ${RAG_RERANK_ENABLED:-true}
+      CHAT_MODELS: ${CHAT_MODELS:-Nemotron-3.5-Bolt-E4B,qwen2.5-7b-instruct}
+      OCR_MODEL: ${OCR_MODEL:-qwen3-vl-8b}
+      SUMMARY_MODEL: ${SUMMARY_MODEL:-Nemotron-3.5-Bolt-E4B}
+      TRANSLATE_MODEL: ${TRANSLATE_MODEL:-Nemotron-3.5-Bolt-E4B}
+      RAG_GENERATION_MODEL: ${RAG_GENERATION_MODEL:-Nemotron-3.5-Bolt-E4B}
+      WEB_SEARCH_MODEL: ${WEB_SEARCH_MODEL:-Nemotron-3.5-Bolt-E4B}
+      IMAGE_DESCRIPTION_MODEL: ${IMAGE_DESCRIPTION_MODEL:-qwen3-vl-8b}
+      OBJECT_DETECTION_MODEL: ${OBJECT_DETECTION_MODEL:-qwen3-vl-8b}
       VECTOR_DB_PATH: /app/chroma_db
+      HOME: /tmp
     volumes:
-      - privatlm-data:/app/chroma_db
+      # The knowledge base lives on the host and survives image rebuilds.
+      - ./data/chroma_db:/app/chroma_db
     extra_hosts:
       - "host.containers.internal:host-gateway"
     restart: unless-stopped
-
-volumes:
-  privatlm-data:

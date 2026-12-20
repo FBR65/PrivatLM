@@ -6,21 +6,21 @@ os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 
 import gradio as gr
-from src.llm_engine import OllamaClient
+from src.llm_engine import LLMClient
 from src.doc_processor import DocProcessor
 from src.vector_store import RAGEngine
 from src.web_search import WebSearcher
 from src.config import MODELS
 
 # Initialize Engines
-llm = OllamaClient()
+llm = LLMClient()
 doc_proc = DocProcessor()
 rag_engine = RAGEngine()
 web_searcher = WebSearcher()
 
 # Models
 # Prefer the configured chat models when they are available; otherwise fall
-# back to everything the endpoint reports (for example a plain Ollama box
+# back to everything the endpoint reports (for example a llama-swap instance
 # with arbitrary model names).
 try:
     available_models = llm.list_models()
@@ -155,10 +155,13 @@ def upload_to_rag(files, progress=gr.Progress()):
     total = len(files)
     for i, file_obj in enumerate(files):
         progress((i / total), desc=f"Verarbeite Datei {i+1} von {total}...")
-        text = doc_proc.read_file(file_obj.name)
-        if text and "Error" not in text[:20]:
+        pages = doc_proc.read_pages(file_obj.name)
+        first_text = pages[0].get("text", "") if pages else ""
+        if pages and "Error" not in first_text[:20]:
             try:
-                count += rag_engine.add_document(text, doc_id=os.path.basename(file_obj.name))
+                count += rag_engine.add_document(
+                    pages, doc_id=os.path.basename(file_obj.name)
+                )
             except Exception as e:
                 return f"Import fehlgeschlagen: {e}"
 
@@ -173,7 +176,11 @@ def rag_or_web_search(query, mode):
         except Exception as e:
             yield f"RAG-Abfrage fehlgeschlagen: {e}"
             return
-        source_text = "\n".join([str(s) for s in sources])
+        source_text = "\n".join(
+            f"- {source.get('source', 'unbekannt')}"
+            + (f", Seite {source['page']}" if source.get('page') is not None else "")
+            for source in sources
+        )
         yield f"{answer}\n\n**Quellen:**\n{source_text}"
     else:
         # Web Search
@@ -265,7 +272,7 @@ def analyze_image(image_path, mode, user_prompt, progress=gr.Progress()):
 # UI Construction
 with gr.Blocks() as demo:
     demo.theme = gr.themes.Monochrome()
-    gr.Markdown("# Universal Ollama System")
+    gr.Markdown("# PrivatLM")
     
     with gr.Tabs():
         # TAB 1: Chat
@@ -276,7 +283,7 @@ with gr.Blocks() as demo:
                 additional_inputs=[
                     gr.Dropdown(choices=CHAT_MODELS, value=CHAT_MODELS[0], label="Modell wählen")
                 ],
-                title="Chat mit Ollama",
+                title="Chat mit llama-swap",
                 description="Wählen Sie ein Modell aus dem Menü 'Zusätzliche Eingaben'."
             )
         

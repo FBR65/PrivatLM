@@ -1,7 +1,7 @@
 [project]
 name = "privat-lm"
 version = "0.1.0"
-description = "Local-first AI workspace for chat, documents, RAG, web search and vision on top of Ollama or any OpenAI-compatible API"
+description = "Local-first AI workspace for chat, documents, RAG, web search and vision on top of llama-swap or any OpenAI-compatible API"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -9,7 +9,6 @@ authors = [{ name = "Frank Reis" }]
 dependencies = [
     "gradio>=4.0.0",
     "openai>=1.0.0",
-    "ollama>=0.1.0",
     "chromadb>=0.4.0",
     "ddgs>=1.0.0",
     "pypdf>=3.0.0",

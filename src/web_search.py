@@ -1,5 +1,5 @@
 from ddgs import DDGS
-from src.llm_engine import OllamaClient
+from src.llm_engine import LLMClient
 from src.config import MODELS
 import logging
 
@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 class WebSearcher:
     def __init__(self):
-        self.llm = OllamaClient()
+        self.llm = LLMClient()
 
     def search(self, query, max_results=5):
         try:

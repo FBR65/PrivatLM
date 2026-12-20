@@ -4,7 +4,7 @@ import pypdfium2 as pdfium
 from pypdf import PdfReader
 from docx import Document
 from bs4 import BeautifulSoup
-from src.llm_engine import OllamaClient
+from src.llm_engine import LLMClient
 from src.config import MODELS
 
 logging.basicConfig(level=logging.INFO)
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 class DocProcessor:
     def __init__(self):
-        self.llm = OllamaClient()
+        self.llm = LLMClient()
 
     def read_file(self, file_path):
         ext = os.path.splitext(file_path)[1].lower()
@@ -28,18 +28,37 @@ class DocProcessor:
         else:
             return f"Unsupported file format: {ext}"
 
+    def read_pages(self, file_path):
+        """Read *file_path* as a list of page dictionaries for RAG.
+
+        PDFs keep their physical page numbers; other formats are treated as a
+        single page. The shape is ``[{"text": str, "page": int | None}, ...]``
+        so retrieval can expand a matching chunk back to its full page.
+        """
+
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext == '.pdf':
+            return self.read_pdf_pages(file_path)
+        return [{"text": self.read_file(file_path), "page": None}]
+
     def read_pdf(self, path):
+        pages = self.read_pdf_pages(path)
+        if len(pages) == 1 and pages[0]["text"].startswith("Error reading PDF"):
+            return pages[0]["text"]
+        return "\n".join(page["text"] for page in pages)
+
+    def read_pdf_pages(self, path):
         try:
             reader = PdfReader(path)
-            text = ""
-            for page in reader.pages:
+            pages = []
+            for index, page in enumerate(reader.pages, start=1):
                 text_content = page.extract_text()
                 if text_content:
-                    text += text_content + "\n"
-            return text
+                    pages.append({"text": text_content, "page": index})
+            return pages
         except Exception as e:
             logger.error(f"Error reading PDF {path}: {e}")
-            return f"Error reading PDF: {e}"
+            return [{"text": f"Error reading PDF: {e}", "page": None}]
 
     def read_docx(self, path):
         try:

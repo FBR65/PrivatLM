@@ -1,5 +1,5 @@
 from openai import OpenAI
-from src.config import OLLAMA_API_BASE, OLLAMA_API_KEY, FALLBACK_ERROR_MSG
+from src.config import LLM_API_BASE, LLM_API_KEY, FALLBACK_ERROR_MSG
 import logging
 
 # Configure logging
@@ -7,19 +7,19 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-class OllamaClient:
+class LLMClient:
     """
     Wrapper for an OpenAI-compatible API.
 
-    Despite the historical name, the client works with any endpoint that
-    implements the OpenAI API, including Ollama, OpenRouter and OpenAI itself.
+    Works with llama-swap, OpenRouter and any other endpoint that implements
+    the OpenAI chat, completion and embedding APIs.
     """
 
     def __init__(self, base_url: str = None, api_key: str = None):
-        self.base_url = base_url or OLLAMA_API_BASE
+        self.base_url = base_url or LLM_API_BASE
         self.client = OpenAI(
             base_url=self.base_url,
-            api_key=api_key or OLLAMA_API_KEY,
+            api_key=api_key or LLM_API_KEY,
         )
 
     def list_models(self) -> list:
@@ -63,10 +63,8 @@ class OllamaClient:
 
     def generate(self, model: str, prompt: str, images: list = None, stream: bool = False):
         """
-        Uses chat completions for generation as well (Ollama V1 API is chat-centric or completion-centric,
-        but chat is more versatile for multimodal).
-        Note: OpenAI client doesn't support 'images' list separately in 'completions' usually,
-        needs to be in 'messages' for vision models.
+        Uses chat completions for generation as well, because chat messages
+        carry images for vision models.
         """
         try:
             messages = []
@@ -116,6 +114,21 @@ class OllamaClient:
             return response.data[0].embedding
         except Exception as e:
             logger.error(f"Error getting embeddings with model {model}: {e}")
+            return []
+
+    def embeddings_batch(self, model: str, prompts: list):
+        """Return one embedding per prompt using the batch embeddings API."""
+
+        if not prompts:
+            return []
+        try:
+            response = self.client.embeddings.create(
+                model=model,
+                input=prompts,
+            )
+            return [item.embedding for item in response.data]
+        except Exception as e:
+            logger.error(f"Error getting batch embeddings with model {model}: {e}")
             return []
 
     def _stream_generator(self, response_stream):
