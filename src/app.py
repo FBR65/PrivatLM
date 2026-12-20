@@ -1,10 +1,16 @@
+import os
+
+# Keep the local-first promise: disable usage telemetry before importing
+# Gradio and ChromaDB. Explicit environment settings take precedence.
+os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
+
 import gradio as gr
 from src.llm_engine import OllamaClient
 from src.doc_processor import DocProcessor
 from src.vector_store import RAGEngine
 from src.web_search import WebSearcher
 from src.config import MODELS
-import os
 
 # Initialize Engines
 llm = OllamaClient()
@@ -143,15 +149,22 @@ def upload_to_rag(files, progress=gr.Progress()):
         progress((i / total), desc=f"Verarbeite Datei {i+1} von {total}...")
         text = doc_proc.read_file(file_obj.name)
         if text and "Error" not in text[:20]:
-            count += rag_engine.add_document(text, doc_id=os.path.basename(file_obj.name))
-    
+            try:
+                count += rag_engine.add_document(text, doc_id=os.path.basename(file_obj.name))
+            except Exception as e:
+                return f"Import fehlgeschlagen: {e}"
+
     return f"{len(files)} Dateien verarbeitet. {count} Abschnitte erstellt."
 
 def rag_or_web_search(query, mode): 
     # History is meant for chat context if we were doing a chat, but here simple query
     if mode == "RAG":
         yield "Durchsuche Wissensdatenbank..."
-        answer, sources = rag_engine.query(query)
+        try:
+            answer, sources = rag_engine.query(query)
+        except Exception as e:
+            yield f"RAG-Abfrage fehlgeschlagen: {e}"
+            return
         source_text = "\n".join([str(s) for s in sources])
         yield f"{answer}\n\n**Quellen:**\n{source_text}"
     else:

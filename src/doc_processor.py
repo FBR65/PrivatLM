@@ -1,6 +1,6 @@
 import logging
 import os
-import fitz # PyMuPDF
+import pypdfium2 as pdfium
 from pypdf import PdfReader
 from docx import Document
 from bs4 import BeautifulSoup
@@ -58,6 +58,32 @@ class DocProcessor:
             logger.error(f"Error reading HTML {path}: {e}")
             return f"Error reading HTML: {e}"
 
+    def _render_pdf_pages(self, file_path):
+        """Render every PDF page to a PNG file and return the file paths."""
+        images = []
+        pdf = pdfium.PdfDocument(file_path)
+        try:
+            for i in range(len(pdf)):
+                page = pdf[i]
+                bitmap = page.render(scale=4)  # ~288 dpi (72 * 4)
+                image = bitmap.to_pil()
+                img_path = f"{file_path}_page_{i}.png"
+                image.save(img_path)
+                image.close()
+                bitmap.close()
+                page.close()
+                images.append(img_path)
+        except Exception:
+            for temp_image in images:
+                try:
+                    os.remove(temp_image)
+                except OSError:
+                    pass
+            raise
+        finally:
+            pdf.close()
+        return images
+
     def perform_ocr(self, file_path, progress=None):
         """
         Uses deepseek-ocr to extract text from image or PDF (by rendering to image).
@@ -66,24 +92,17 @@ class DocProcessor:
         if not os.path.exists(file_path):
             yield "Datei nicht gefunden."
             return
-            
+
         ext = os.path.splitext(file_path)[1].lower()
         images_to_process = []
-        
+
         # 1. Handle PDF -> Images
         if ext == '.pdf':
             if progress: progress(0.05, desc="PDF wird gerendert...")
             # yield "Rendere PDF-Seiten..." 
             # (Optional: yield status if consumer handles it, but simpler to just build text)
             try:
-                doc = fitz.open(file_path)
-                zoom = 4 # ~288 dpi (72 * 4)
-                mat = fitz.Matrix(zoom, zoom)
-                for i, page in enumerate(doc):
-                    pix = page.get_pixmap(matrix=mat)
-                    img_path = f"{file_path}_page_{i}.png"
-                    pix.save(img_path)
-                    images_to_process.append(img_path)
+                images_to_process = self._render_pdf_pages(file_path)
             except Exception as e:
                 yield f"Fehler beim Rendern des PDFs: {e}"
                 return

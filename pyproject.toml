@@ -1,16 +1,19 @@
 [project]
 name = "privat-lm"
 version = "0.1.0"
-description = "Universal Ollama-supported Document and Chat System"
+description = "Local-first AI workspace for chat, documents, RAG, web search and vision on top of Ollama or any OpenAI-compatible API"
 readme = "README.md"
 requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Frank Reis" }]
 dependencies = [
     "gradio>=4.0.0",
+    "openai>=1.0.0",
     "ollama>=0.1.0",
     "chromadb>=0.4.0",
     "ddgs>=1.0.0",
-    "pymupdf>=1.20.0",
     "pypdf>=3.0.0",
+    "pypdfium2>=4.0.0",
     "python-docx>=1.0.0",
     "beautifulsoup4>=4.12.0",
     "Pillow>=10.0.0",

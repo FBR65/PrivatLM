@@ -1,21 +1,25 @@
 from openai import OpenAI
-import httpx
 from src.config import OLLAMA_API_BASE, OLLAMA_API_KEY, FALLBACK_ERROR_MSG
 import logging
-import json
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
 class OllamaClient:
     """
-    Wrapper for Ollama using OpenAI-compatible API.
+    Wrapper for an OpenAI-compatible API.
+
+    Despite the historical name, the client works with any endpoint that
+    implements the OpenAI API, including Ollama, OpenRouter and OpenAI itself.
     """
-    def __init__(self):
+
+    def __init__(self, base_url: str = None, api_key: str = None):
+        self.base_url = base_url or OLLAMA_API_BASE
         self.client = OpenAI(
-            base_url=OLLAMA_API_BASE,
-            api_key=OLLAMA_API_KEY
+            base_url=self.base_url,
+            api_key=api_key or OLLAMA_API_KEY,
         )
 
     def list_models(self) -> list:
@@ -45,10 +49,10 @@ class OllamaClient:
                 messages=messages,
                 stream=stream
             )
-            
+
             if stream:
                 return self._stream_generator(response)
-            
+
             return {"message": {"content": response.choices[0].message.content}}
         except Exception as e:
             logger.error(f"Error in chat with model {model}: {e}")
@@ -59,7 +63,7 @@ class OllamaClient:
 
     def generate(self, model: str, prompt: str, images: list = None, stream: bool = False):
         """
-        Uses chat completions for generation as well (Ollama V1 API is chat-centric or completion-centric, 
+        Uses chat completions for generation as well (Ollama V1 API is chat-centric or completion-centric,
         but chat is more versatile for multimodal).
         Note: OpenAI client doesn't support 'images' list separately in 'completions' usually,
         needs to be in 'messages' for vision models.
@@ -72,14 +76,14 @@ class OllamaClient:
                 for img_path in images:
                     import base64
                     import mimetypes
-                    
+
                     mime_type, _ = mimetypes.guess_type(img_path)
                     if not mime_type:
                         mime_type = "image/jpeg" # Default fallback
-                        
+
                     with open(img_path, "rb") as image_file:
                         encoded_string = base64.b64encode(image_file.read()).decode('utf-8')
-                    
+
                     content.append({
                         "type": "image_url",
                         "image_url": {"url": f"data:{mime_type};base64,{encoded_string}"}
@@ -105,7 +109,6 @@ class OllamaClient:
 
     def embeddings(self, model: str, prompt: str):
         try:
-            # We assume Ollama supports embeddings via OpenAI API endpoint /v1/embeddings
             response = self.client.embeddings.create(
                 model=model,
                 input=prompt

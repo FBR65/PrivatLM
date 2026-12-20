@@ -1,0 +1,24 @@
+services:
+  privatlm:
+    build: .
+    image: localhost/privatlm:latest
+    container_name: privatlm
+    ports:
+      - "7860:7860"
+    environment:
+      # `host.containers.internal` points at the Podman host, where Ollama
+      # listens on port 11434 by default.
+      LLM_API_BASE: ${LLM_API_BASE:-http://host.containers.internal:11434/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-ollama}
+      EMBEDDING_FALLBACK_API_BASE: ${EMBEDDING_FALLBACK_API_BASE:-}
+      EMBEDDING_FALLBACK_API_KEY: ${EMBEDDING_FALLBACK_API_KEY:-}
+      EMBEDDING_FALLBACK_MODEL: ${EMBEDDING_FALLBACK_MODEL:-baai/bge-m3}
+      VECTOR_DB_PATH: /app/chroma_db
+    volumes:
+      - privatlm-data:/app/chroma_db
+    extra_hosts:
+      - "host.containers.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  privatlm-data:
