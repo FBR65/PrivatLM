@@ -149,14 +149,23 @@ class RAGEngineTest(unittest.TestCase):
         prompt = self.llm.prompts[-1]
         self.assertIn("Camping-Modus", prompt)
         self.assertIn("Vitalzeichen-Erkennung", prompt)
-        self.assertIn("[Quelle: handbuch.pdf, Seite 3]", prompt)
+        self.assertIn("Quelle: handbuch.pdf, Seite 3", prompt)
         self.assertIn(3, [source["page"] for source in sources])
 
     def test_prompt_asks_for_conditions_and_exceptions(self):
         self.engine.query("Wie kann man die Lebenserkennung ausschalten?")
         prompt = self.llm.prompts[-1]
         self.assertIn("Ausnahmen", prompt)
-        self.assertIn("automatisch deaktiviert", prompt)
+        self.assertIn("nutzerorientierte Antwort", prompt)
+        self.assertIn("Handlungsanweisung", prompt)
+        self.assertIn("praktische Bedeutung", prompt)
+        self.assertIn("Menüpfad", prompt)
+        self.assertIn("automatische Beendigung", prompt)
+        self.assertIn("Zeitlimit", prompt)
+        self.assertIn("abweichende Bezeichnungen", prompt)
+        self.assertIn("wird automatisch deaktiviert", prompt)
+        self.assertIn("eckigen Klammern", prompt)
+        self.assertIn("im Antworttext", prompt)
 
     def test_reranker_selects_the_page_with_the_warning(self):
         reranker = PageReranker("Camping-Modus")
@@ -172,6 +181,30 @@ class RAGEngineTest(unittest.TestCase):
         self.assertTrue(
             any("Camping-Modus" in document for document in reranker.documents)
         )
+
+    def test_mode_followup_adds_the_control_page(self):
+        self.collection.entries["doc_42"] = page_entry(
+            "doc_42", "handbuch.pdf", 42,
+            "Modus verlassen: Tippen Sie auf die Taste, um die Einstellungen "
+            "der thermostatischen Kabine zu öffnen. Der Modus der "
+            "thermostatischen Kabine kann auch per Sprachbefehl geschaltet "
+            "werden.",
+        )
+        calls = []
+
+        def fake_retrieve(query, candidate_count):
+            calls.append(query)
+            if "Thermostat" in query:
+                return ["doc_42"]
+            return []
+
+        self.engine._retrieve_ranked_ids = fake_retrieve
+        entries = self.engine._expand_entries(["doc_3"], limit=1)
+
+        result = self.engine._add_mode_followups(entries, limit=2)
+
+        self.assertIn(42, [entry["page"] for entry in result])
+        self.assertTrue(any("Thermostat" in query for query in calls))
 
     def test_selected_chunk_expands_to_complete_page(self):
         self.collection.entries["doc_3b"] = {

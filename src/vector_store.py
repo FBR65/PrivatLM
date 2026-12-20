@@ -9,6 +9,7 @@ from src.config import (
     RAG_CHUNK_SIZE,
     RAG_CHUNK_OVERLAP,
     RAG_RERANK_ENABLED,
+    RAG_FOLLOWUP_ENABLED,
     RERANK_API_BASE,
     RERANK_API_KEY,
     RERANK_TIMEOUT,
@@ -20,6 +21,7 @@ from src.config import (
 )
 from src.reranker import Reranker
 from src.retrieval import BM25Index, chunk_text, reciprocal_rank_fusion
+import re
 import uuid
 import logging
 
@@ -221,19 +223,7 @@ class RAGEngine:
             document_count,
         )
 
-        results = self.collection.query(
-            query_texts=[question],
-            n_results=candidate_count,
-        )
-        vector_ids = results.get("ids", [[]])[0] if results.get("ids") else []
-
-        lexical_ids = []
-        bm25 = self._get_bm25()
-        if bm25 is not None:
-            lexical_ids = bm25.search(question, limit=candidate_count)
-
-        fused_ids = reciprocal_rank_fusion([vector_ids, lexical_ids])
-        candidate_ids = fused_ids[:candidate_count] or vector_ids[:candidate_count]
+        candidate_ids = self._retrieve_ranked_ids(question, candidate_count)
 
         ranked_ids = candidate_ids
         if self.reranker is not None:
@@ -250,6 +240,7 @@ class RAGEngine:
                     ranked_ids = [candidate["id"] for candidate in candidates]
 
         entries = self._expand_entries(ranked_ids, limit=n_results)
+        entries = self._add_mode_followups(entries, limit=2)
         context = self._format_context(entries)
         sources = [
             {
@@ -261,10 +252,36 @@ class RAGEngine:
         ]
 
         prompt = (
-            "Beantworte die Frage ausschließlich anhand des folgenden Kontexts.\n"
-            "Nenne alle relevanten Voraussetzungen, Ausnahmen und Bedingungen, "
-            "insbesondere Situationen, in denen eine Funktion automatisch "
-            "deaktiviert wird.\n"
+            "Beantworte die Frage ausschließlich anhand des folgenden Kontexts "
+            "und auf Deutsch.\n"
+            "Schreibe eine nutzerorientierte Antwort, keinen Handbuchauszug. "
+            "Der Nutzer will wissen, was er tun muss und was das für ihn "
+            "bedeutet.\n"
+            "Beginne mit einer direkten Handlungsanweisung: Menüpfad und genaue "
+            "Aktion, zum Beispiel „Tippen Sie auf Punkt 3 (Lebenserkennung)“.\n"
+            "Erkläre danach in kurzen Absätzen die praktische Bedeutung der "
+            "Bedingungen und Ausnahmen: Was gilt nach dem Ausschalten? Wann ist die Funktion "
+            "ohnehin automatisch aus (automatische Beendigung, z. B. ein Zeitlimit)? Wie erreicht oder beendet man einen "
+            "genannten Spezialmodus? Nenne keine Fakten ohne praktische "
+            "Bedeutung für die Frage und wiederhole nichts.\n"
+            "Formuliere automatische Deaktivierungen ausdrücklich als "
+            "„wird automatisch deaktiviert“, zum Beispiel: „Wenn der "
+            "Camping-Modus eingeschaltet ist, wird die Vitalzeichen-Erkennung "
+            "automatisch deaktiviert.“ "
+            "Wenn ein Spezialmodus genannt wird, der die Funktion deaktiviert, "
+            "erkläre auch, wie man diesen Modus erreicht oder deaktiviert, "
+            "sofern der Kontext das beschreibt. Achte dabei auf abweichende "
+            "Bezeichnungen, zum Beispiel „Modus Thermostat Innenraum“ und "
+            "„Einstellungen der thermostatischen Kabine“. "
+            "Lasse Haftungsausschlüsse, Warnungen und allgemeine "
+            "Sicherheitshinweise weg, außer die Frage fragt ausdrücklich "
+            "danach.\n"
+            "Fasse sinngleiche Angaben aus mehreren Quellen zu einem Punkt "
+            "zusammen.\n"
+            "Belege konkrete Aussagen mit der Nummer der Quelle in eckigen "
+            "Klammern, zum Beispiel [1] oder [1][4]. Nicht jeder Satz braucht "
+            "eine Quellenangabe; die Belege müssen aber im Antworttext stehen, "
+            "nicht nur am Ende.\n"
             "Wenn der Kontext die Antwort nicht enthält, sage das ausdrücklich.\n\n"
             f"Kontext:\n{context}\n\n"
             f"Frage: {question}\n\n"
@@ -280,6 +297,84 @@ class RAGEngine:
         ).get('content', "No answer generated.")
 
         return response_content, sources
+
+    def _retrieve_ranked_ids(self, query, candidate_count):
+        results = self.collection.query(
+            query_texts=[query],
+            n_results=candidate_count,
+        )
+        vector_ids = results.get("ids", [[]])[0] if results.get("ids") else []
+
+        lexical_ids = []
+        bm25 = self._get_bm25()
+        if bm25 is not None:
+            lexical_ids = bm25.search(query, limit=candidate_count)
+
+        fused_ids = reciprocal_rank_fusion([vector_ids, lexical_ids])
+        return fused_ids[:candidate_count] or vector_ids[:candidate_count]
+
+    def _entry_text(self, entry):
+        return "\n".join(chunk["text"] for chunk in entry["chunks"])
+
+    def _extract_mode_names(self, entries):
+        text = "\n".join(self._entry_text(entry) for entry in entries)
+        modes = []
+        patterns = [
+            r"\b([A-ZÄÖÜ][\wäöüß]*(?:-[A-ZÄÖÜ][\wäöüß]*)*-[Mm]odus)\b",
+            r"\bModus\s+([A-ZÄÖÜ][\wäöüß]+(?:\s+[A-ZÄÖÜ][\wäöüß]+){0,2})",
+        ]
+        for pattern in patterns:
+            for match in re.finditer(pattern, text):
+                name = match.group(0).strip(" .,;:")
+                name = re.sub(r"\s+", " ", name)
+                if name.lower() in {
+                    "modus auto", "modus eco", "modus sport",
+                    "modus normal", "modus individual",
+                }:
+                    continue
+                if name not in modes:
+                    modes.append(name)
+        # Temperature/thermostat modes are the most likely follow-up target.
+        modes.sort(
+            key=lambda name: 0
+            if "thermostat" in name.lower() or "temperatur" in name.lower()
+            else 1
+        )
+        return modes[:4]
+
+    def _add_mode_followups(self, entries, limit=2):
+        """Load the control page for special modes named in the context."""
+
+        if not RAG_FOLLOWUP_ENABLED or not entries or limit <= 0:
+            return entries
+
+        seen = {(entry["source"], entry["page"]) for entry in entries}
+        added = 0
+        for mode in self._extract_mode_names(entries):
+            query = f"{mode} Einstellungen aktivieren deaktivieren"
+            ids = self._retrieve_ranked_ids(query, RAG_CANDIDATES)
+            for entry in self._expand_entries(ids, limit=5):
+                key = (entry["source"], entry["page"])
+                if key in seen:
+                    continue
+                text = self._entry_text(entry).lower()
+                mode_text = mode.lower()
+                is_thermostat_page = (
+                    "thermostat" in mode_text
+                    and "thermostatisch" in text
+                )
+                if mode_text not in text and not is_thermostat_page:
+                    continue
+                if is_thermostat_page:
+                    entry["note"] = ("Einstellungen der thermostatischen Kabine "
+                                    "(Zahnrad-Symbol im Modus-verlassen-/Szenenmodus)")
+                entries.append(entry)
+                seen.add(key)
+                added += 1
+                break
+            if added >= limit:
+                break
+        return entries
 
     def _normalise_pages(self, text):
         if text is None:
@@ -438,13 +533,14 @@ class RAGEngine:
 
     def _format_context(self, entries):
         parts = []
-        for entry in entries:
+        for number, entry in enumerate(entries, start=1):
             source = entry["source"] or "unbekannte Quelle"
             page = entry["page"]
-            header = f"[Quelle: {source}"
+            header = f"[{number}] Quelle: {source}"
             if page is not None:
                 header += f", Seite {page}"
-            header += "]"
+            if entry.get("note"):
+                header += f" – {entry['note']}"
             text = "\n".join(chunk["text"] for chunk in entry["chunks"])
             parts.append(f"{header}\n{text}")
         return "\n\n".join(parts)

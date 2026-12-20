@@ -177,9 +177,9 @@ def rag_or_web_search(query, mode):
             yield f"RAG-Abfrage fehlgeschlagen: {e}"
             return
         source_text = "\n".join(
-            f"- {source.get('source', 'unbekannt')}"
+            f"[{index}] {source.get('source', 'unbekannt')}"
             + (f", Seite {source['page']}" if source.get('page') is not None else "")
-            for source in sources
+            for index, source in enumerate(sources, start=1)
         )
         yield f"{answer}\n\n**Quellen:**\n{source_text}"
     else:

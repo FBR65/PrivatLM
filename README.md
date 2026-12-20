@@ -141,6 +141,7 @@ and adjust the values for your setup.
 | `RERANK_TIMEOUT` | `120` | Reranker timeout in seconds. |
 | `RAG_TOP_K` | `6` | Number of pages passed to the answer model. |
 | `RAG_CANDIDATES` | `20` | Candidates fetched by each retrieval method. |
+| `RAG_FOLLOWUP_ENABLED` | `true` | Follow-up retrieval for control pages of named special modes. |
 | `RAG_CHUNK_SIZE` | `1000` | Maximum characters per indexed chunk. |
 | `RAG_CHUNK_OVERLAP` | `200` | Character overlap between chunks. |
 

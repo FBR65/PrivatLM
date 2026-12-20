@@ -64,6 +64,10 @@ RERANK_API_BASE = os.environ.get("RERANK_API_BASE", LLM_API_BASE)
 RERANK_API_KEY = os.environ.get("RERANK_API_KEY", LLM_API_KEY)
 RERANK_TIMEOUT = int(os.environ.get("RERANK_TIMEOUT", "120"))
 RAG_RERANK_ENABLED = _flag("RAG_RERANK_ENABLED", True)
+# If the retrieved context names a special mode, run a targeted follow-up
+# search for that mode's control page (for example "Modus Thermostat Innenraum"
+# -> "Einstellungen der thermostatischen Kabine").
+RAG_FOLLOWUP_ENABLED = _flag("RAG_FOLLOWUP_ENABLED", True)
 
 # RAG retrieval tuning. Candidate chunks are fetched with both vector and
 # keyword search, fused, reranked, and then expanded to their full page before
