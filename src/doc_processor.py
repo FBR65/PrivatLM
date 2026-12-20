@@ -159,7 +159,12 @@ class DocProcessor:
         return str(response)
 
     def translate_document(self, text, target_language="Deutsch"):
-        prompt = f"Übersetze den folgenden Dokumenteninhalt ins {target_language}. Behalte die Struktur bei:\n\n{text[:5000]}"
+        prompt = (
+            "Übersetze den folgenden Text vollständig und sinngemäß in die "
+            f"Zielsprache {target_language}. Behalte Absätze und Formatierung "
+            "bei. Gib nur die Übersetzung aus, ohne Kommentare.\n\n"
+            f"{text[:5000]}"
+        )
         response = self.llm.generate(MODELS['translate'], prompt)
         if isinstance(response, dict) and 'response' in response:
              return response['response']
