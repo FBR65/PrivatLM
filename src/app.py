@@ -35,6 +35,7 @@ if available_models:
 else:
     CHAT_MODELS = MODELS['chat']
 OCR_MODEL = MODELS['ocr']
+OCR_ACTION = f"OCR ({OCR_MODEL})"
 
 def chat_response(message, history, model_name):
     """
@@ -108,7 +109,7 @@ def process_document(file_obj, action, progress=gr.Progress()):
     progress(0.2, desc="Datei wird gelesen...")
     yield "Lese Datei..."
     
-    if action == "OCR (DeepSeek)":
+    if action.startswith("OCR ("):
         # Allow PDF or Image
         ext = os.path.splitext(file_path)[1].lower()
         if ext not in ['.jpg', '.jpeg', '.png', '.bmp', '.pdf']:
@@ -291,7 +292,10 @@ with gr.Blocks() as demo:
         with gr.Tab("Dokumentenanalyse"):
             gr.Markdown("Dokumente hochladen (PDF, DOCX, HTML, TXT, Bilder)")
             doc_file = gr.File(label="Dokument hochladen")
-            doc_action = gr.Radio(["Zusammenfassen", "Übersetzen (nach Deutsch)", "OCR (DeepSeek)"], label="Aktion")
+            doc_action = gr.Radio(
+                ["Zusammenfassen", "Übersetzen (nach Deutsch)", OCR_ACTION],
+                label="Aktion",
+            )
             doc_btn = gr.Button("Verarbeiten")
             doc_output = gr.Markdown(label="Ausgabe")
             

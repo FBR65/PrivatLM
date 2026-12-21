@@ -104,9 +104,10 @@ class DocProcessor:
         return images
 
     def perform_ocr(self, file_path, progress=None):
-        """
-        Uses deepseek-ocr to extract text from image or PDF (by rendering to image).
-        Yields accumulated text updates.
+        """Extract text from an image or PDF with the configured vision model.
+
+        PDFs are rendered page by page and sent to ``OCR_MODEL`` (for example
+        qwen3-vl-8b). The method yields accumulated text updates.
         """
         if not os.path.exists(file_path):
             yield "Datei nicht gefunden."
@@ -140,9 +141,8 @@ class DocProcessor:
         for i, img_path in enumerate(images_to_process):
             if progress: progress(0.1 + (0.9 * (i/total)), desc=f"OCR Seite {i+1}/{total}...")
             
-            # User suggested specific prompts for deepseek-ocr
-            # "Convert the document to markdown." seems best for structure.
-            # We use English prompt as the model likely expects it, but it should extract German text.
+            # A short English instruction works well with vision-language
+            # models and preserves the document structure as Markdown.
             prompt = "Convert the document to markdown."
             
             # Use generate but we want it blocking here usually, or stream? 
